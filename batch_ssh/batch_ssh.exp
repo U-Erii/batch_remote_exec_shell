@@ -1,0 +1,34 @@
+#!/usr/bin/expect -f
+
+# input parameters
+set ip [lindex $argv 0]
+set login_user [lindex $argv 1]
+set login_pwd [lindex $argv 2]
+set exec_user [lindex $argv 3]
+set exec_pwd [lindex $argv 4]
+set exec_cmd [lindex $argv 5]
+set exec_log [lindex $argv 6]
+
+# connect to remote host and execute command
+spawn ssh $login_user@$ip -o ConnectTimeout=10 -o NumberOfPasswordPrompts=1 -T "echo $exec_pwd | su - $exec_user -c '$exec_cmd'"
+set timeout 10
+expect {
+  "*(yes/no*" { send "yes\r"; exp_continue }
+  "*assword:" { send "$login_pwd\r" }
+}
+expect eof
+
+# get exit status
+catch wait exitcode
+set result [lindex $exitcode 3]
+
+# write result to log file
+set log [open $exec_log/$ip w]
+if { $result == 0 } {
+  puts $log "exec succeeded"
+} elseif { $result == 255 } {
+  puts $log "connect failed"
+} else {
+  puts $log "exec failed: $result"
+}
+close $log
