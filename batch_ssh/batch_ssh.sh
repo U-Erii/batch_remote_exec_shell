@@ -41,32 +41,36 @@ check_result() {
     exec_failed_ip_list=()
     exec_res_unknown_ip_list=()
 
-    exec_succeeded_count=$(find "$exec_log" -type f -exec grep -q "exec succeeded" {} \; -print | wc -l)
-    echo "execute succeeded count: $exec_succeeded_count"
+    # 只需一次遍历，分类统计
+    for file in "$exec_log"/*; do
+      [ -f "$file" ] || continue
+      ip=$(basename "$file")
 
-    while IFS= read -r file; do
-      connect_failed_count=$((connect_failed_count + 1))
-      connect_failed_ip_list+=("$(basename "$file")")
-    done < <(find "$exec_log" -type f -exec grep -l "connect failed" {} \;)
+      if grep -q "exec succeeded" "$file" 2>/dev/null; then
+        ((exec_succeeded_count++))
+      elif grep -q "connect failed" "$file" 2>/dev/null; then
+        ((connect_failed_count++))
+        connect_failed_ip_list+=("$ip")
+      elif grep -q "exec failed" "$file" 2>/dev/null; then
+        ((exec_failed_count++))
+        exec_failed_ip_list+=("$ip")
+      elif [ ! -s "$file" ]; then
+        ((exec_res_unknown_count++))
+        exec_res_unknown_ip_list+=("$ip")
+      fi
+    done
+
+    echo "execute succeeded count: $exec_succeeded_count"
     if [ ${#connect_failed_ip_list[@]} -gt 0 ]; then
       echo "connect failed count: $connect_failed_count"
       echo "connect failed ip list: ${connect_failed_ip_list[*]}"
     fi
-
-    while IFS= read -r file; do
-      exec_failed_count=$((exec_failed_count + 1))
-      exec_failed_ip_list+=("$(basename "$file")")
-    done < <(find "$exec_log" -type f -exec grep -l "exec failed" {} \;)
     if [ ${#exec_failed_ip_list[@]} -gt 0 ]; then
       echo "execute failed count: $exec_failed_count"
       echo "execute failed ip list: ${exec_failed_ip_list[*]}"
     fi
 
-    while IFS= read -r file; do
-      exec_res_unknown_count=$((exec_res_unknown_count + 1))
-      exec_res_unknown_ip_list+=("$(basename "$file")")
-    done < <(find "$exec_log" -type f -empty)
-    if [ ${#exec_res_unknown_ip_list[@]} -eq 0 ]; then
+    if [ $exec_res_unknown_count -eq 0 ]; then
       echo "********************batch shell executed********************"
       break
     fi
@@ -74,10 +78,8 @@ check_result() {
     current_time=$(date +%s)
     if [ "$current_time" -gt $((start_time + exec_timeout)) ]; then
       echo "********************batch shell timeout********************"
-      if [ ${#exec_res_unknown_ip_list[@]} -gt 0 ]; then
-        echo "execute timeout count: $exec_res_unknown_count"
-        echo "execute timeout ip list: ${exec_res_unknown_ip_list[*]}"
-      fi
+      echo "execute timeout count: $exec_res_unknown_count"
+      echo "execute timeout ip list: ${exec_res_unknown_ip_list[*]}"
       break
     fi
     sleep 5
